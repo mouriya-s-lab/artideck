@@ -8,7 +8,8 @@ import { type CommentWatch, watchComments } from './lib/comment-watch.ts';
 import { hookBin } from './lib/hook.ts';
 
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const SHUTDOWN_DRAIN_MS = 1500;
+const SHUTDOWN_DRAIN_MS = 1000;
+const SESSION_END_MS = 700;
 
 const isMain = (ctx: ExtensionContext) => ctx.agent.kind === 'main';
 
@@ -67,12 +68,9 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
     if (!isMain(ctx)) return;
     report('SessionEnd');
     stopCommentWatch();
-    let timer: ReturnType<ExtensionContext['setTimeout']> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = ctx.setTimeout(() => resolve(), SHUTDOWN_DRAIN_MS);
-    });
-    await Promise.race([queue.idle(), timeout]);
-    if (timer !== undefined) ctx.clearTimer(timer);
+    if (await settlesWithin(ctx, queue.idle(), SHUTDOWN_DRAIN_MS)) return;
+    queue.supersede();
+    await settlesWithin(ctx, queue.idle(), SESSION_END_MS);
   });
 
   omp.on('tool_execution_start', async (event, ctx) => {
@@ -115,6 +113,16 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
         attribution: 'agent' as const,
       },
     };
+  });
+}
+
+function settlesWithin(ctx: ExtensionContext, work: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = ctx.setTimeout(() => resolve(false), ms);
+    void work.then(() => {
+      ctx.clearTimer(timer);
+      resolve(true);
+    });
   });
 }
 

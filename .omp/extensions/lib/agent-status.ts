@@ -23,6 +23,7 @@ interface HookInput {
 export interface StatusQueue {
   idle: () => Promise<void>;
   report: (bin: string, at: AgentSession, name: HubEventName, tool?: ToolUse) => void;
+  supersede: () => void;
 }
 
 export function hookInput(name: HubEventName, at: AgentSession, tool?: ToolUse): HookInput {
@@ -36,12 +37,18 @@ export function hookInput(name: HubEventName, at: AgentSession, tool?: ToolUse):
 
 export function createStatusQueue(onError: (error: unknown) => void): StatusQueue {
   let tail = Promise.resolve();
+  let superseded = false;
   return {
+    idle: () => tail,
     report(bin, at, name, tool) {
       const payload = JSON.stringify(hookInput(name, at, tool));
-      tail = tail.then(() => deliver(bin, at.cwd, payload)).catch(onError);
+      tail = tail
+        .then(() => (superseded && name !== 'SessionEnd' ? undefined : deliver(bin, at.cwd, payload)))
+        .catch(onError);
     },
-    idle: () => tail,
+    supersede() {
+      superseded = true;
+    },
   };
 }
 
