@@ -29,7 +29,8 @@
   "main": ".opencode/plugins/ryugi.js",
   "scripts": {
     "lint": "eslint . --fix",
-    "prepare": "simple-git-hooks || true"
+    "prepare": "simple-git-hooks || true",
+    "typecheck:omp": "tsc -p tsconfig.omp.json"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm lint-staged"
@@ -39,6 +40,8 @@
   },
   "devDependencies": {
     "@lobehub/eslint-config": "^2.1.7",
+    "@oh-my-pi/pi-coding-agent": "latest",
+    "@types/node": "latest",
     "eslint": "^10.13.0",
     "lint-staged": "^17.6.0",
     "simple-git-hooks": "^2.14.0",
