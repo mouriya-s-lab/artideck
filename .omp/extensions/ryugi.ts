@@ -39,6 +39,7 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
     const key = `${ctx.cwd}\n${sessionUuid}`;
     if (key === session) return;
     session = key;
+    foreignToolCalls.clear();
     stopCommentWatch();
     current = { cwd: ctx.cwd, session: sessionUuid };
 
@@ -81,17 +82,16 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
     if (isMain(ctx)) report('PostToolUse');
   });
   omp.on('tool_call', async (event, ctx) => {
-    if (!isMain(ctx)) foreignToolCalls.add(event.toolCallId);
-  });
-  omp.on('tool_result', async (event, ctx) => {
-    if (!isMain(ctx)) foreignToolCalls.delete(event.toolCallId);
+    const parent = event.parentToolCallId;
+    if (!isMain(ctx) || (parent !== undefined && foreignToolCalls.has(parent))) foreignToolCalls.add(event.toolCallId);
   });
   omp.on('tool_approval_requested', async (event, ctx) => {
     if (isMain(ctx) && !foreignToolCalls.has(event.toolCallId)) report('PermissionRequest');
   });
   omp.on('tool_approval_resolved', async (event, ctx) => {
-    if (!isMain(ctx) || foreignToolCalls.delete(event.toolCallId)) return;
-    if (event.approved) report('PreToolUse', { toolName: event.toolName });
+    if (isMain(ctx) && event.approved && !foreignToolCalls.has(event.toolCallId)) {
+      report('PreToolUse', { toolName: event.toolName });
+    }
   });
   omp.on('agent_end', async (event, ctx) => {
     if (isMain(ctx) && !event.willContinue && !event.awaitingAsyncWork) report('Stop');
