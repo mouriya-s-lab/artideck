@@ -7,26 +7,50 @@ export interface AgentSession {
   session: string;
 }
 
-export interface ToolCall {
+export interface ToolUse {
   input?: unknown;
-  toolName?: unknown;
+  toolName: string;
 }
 
-export function hookInput(name: HubEventName, at: AgentSession, tool?: ToolCall): Record<string, unknown> {
-  const input: Record<string, unknown> = { session_id: at.session, hook_event_name: name, cwd: at.cwd };
-  if (name === 'PreToolUse' && typeof tool?.toolName === 'string') {
+interface HookInput {
+  cwd: string;
+  hook_event_name: HubEventName;
+  session_id: string;
+  tool_input?: object;
+  tool_name?: string;
+}
+
+export interface StatusQueue {
+  idle: () => Promise<void>;
+  report: (bin: string, at: AgentSession, name: HubEventName, tool?: ToolUse) => void;
+}
+
+export function hookInput(name: HubEventName, at: AgentSession, tool?: ToolUse): HookInput {
+  const input: HookInput = { session_id: at.session, hook_event_name: name, cwd: at.cwd };
+  if (name === 'PreToolUse' && tool) {
     input.tool_name = tool.toolName;
     if (tool.input && typeof tool.input === 'object') input.tool_input = tool.input;
   }
   return input;
 }
 
-export function reportAgentEvent(bin: string | null, at: AgentSession | undefined, name: HubEventName, tool?: ToolCall) {
-  if (!bin || !at) return;
-  try {
-    const child = spawn(bin, ['event', 'omp', at.cwd], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
-    child.on('error', () => {});
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(JSON.stringify(hookInput(name, at, tool)));
-  } catch {}
+export function createStatusQueue(onError: (error: unknown) => void): StatusQueue {
+  let tail = Promise.resolve();
+  return {
+    report(bin, at, name, tool) {
+      const payload = JSON.stringify(hookInput(name, at, tool));
+      tail = tail.then(() => deliver(bin, at.cwd, payload)).catch(onError);
+    },
+    idle: () => tail,
+  };
+}
+
+function deliver(bin: string, cwd: string, payload: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['event', 'omp', cwd], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    child.on('error', reject);
+    child.on('close', () => resolve());
+    child.stdin.on('error', reject);
+    child.stdin.end(payload);
+  });
 }
