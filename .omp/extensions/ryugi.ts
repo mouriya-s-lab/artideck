@@ -20,7 +20,7 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
   let channel: CommentWatch | undefined;
   let session: string | undefined;
   let current: AgentSession | undefined;
-  const mainToolCalls = new Set<string>();
+  const foreignToolCalls = new Set<string>();
   const report = (name: HubEventName, tool?: ToolUse) => {
     const bin = resolveHook();
     if (bin && current) queue.report(bin, current, name, tool);
@@ -75,22 +75,23 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
   });
 
   omp.on('tool_execution_start', async (event, ctx) => {
-    if (!isMain(ctx)) return;
-    mainToolCalls.add(event.toolCallId);
-    report('PreToolUse', { toolName: event.toolName, input: event.args });
+    if (isMain(ctx)) report('PreToolUse', { toolName: event.toolName, input: event.args });
   });
-  omp.on('tool_execution_end', async (event, ctx) => {
-    if (!isMain(ctx)) return;
-    mainToolCalls.delete(event.toolCallId);
-    report('PostToolUse');
+  omp.on('tool_execution_end', async (_event, ctx) => {
+    if (isMain(ctx)) report('PostToolUse');
+  });
+  omp.on('tool_call', async (event, ctx) => {
+    if (!isMain(ctx)) foreignToolCalls.add(event.toolCallId);
+  });
+  omp.on('tool_result', async (event, ctx) => {
+    if (!isMain(ctx)) foreignToolCalls.delete(event.toolCallId);
   });
   omp.on('tool_approval_requested', async (event, ctx) => {
-    if (isMain(ctx) && mainToolCalls.has(event.toolCallId)) report('PermissionRequest');
+    if (isMain(ctx) && !foreignToolCalls.has(event.toolCallId)) report('PermissionRequest');
   });
   omp.on('tool_approval_resolved', async (event, ctx) => {
-    if (isMain(ctx) && event.approved && mainToolCalls.has(event.toolCallId)) {
-      report('PreToolUse', { toolName: event.toolName });
-    }
+    if (!isMain(ctx) || foreignToolCalls.delete(event.toolCallId)) return;
+    if (event.approved) report('PreToolUse', { toolName: event.toolName });
   });
   omp.on('agent_end', async (event, ctx) => {
     if (isMain(ctx) && !event.willContinue && !event.awaitingAsyncWork) report('Stop');
