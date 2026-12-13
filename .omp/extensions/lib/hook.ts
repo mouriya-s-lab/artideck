@@ -7,7 +7,7 @@ import type { ExtensionAPI } from '@oh-my-pi/pi-coding-agent';
 
 import { packageRoot, skillsDir } from './paths.ts';
 
-export function nodeBin(execPath = process.execPath): string {
+function nodeBin(execPath = process.execPath): string {
   return /(?:^|[\\/])(?:node|bun)(?:\.exe)?$/i.test(execPath) ? execPath : 'node';
 }
 

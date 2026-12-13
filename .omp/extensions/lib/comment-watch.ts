@@ -97,23 +97,25 @@ export function watchComments(omp: ExtensionAPI, ctx: ExtensionContext, target: 
     );
     child.stdin.on('error', (error) => omp.logger.warn('Ryugi comment watch: stdin', { error: String(error) }));
     let ended = false;
-    const end = (reason: string) => {
+    const end = (reason: string, abnormal: boolean) => {
       if (ended) return;
       ended = true;
-      if (watcher === child) {
-        watcher = undefined;
-        lines = undefined;
-        pending.clear();
-      }
+      watcher = undefined;
+      lines = undefined;
+      pending.clear();
       if (closed) return;
+      if (!abnormal) {
+        omp.logger.warn('Ryugi comment watch: adeck-hook watch exited, not reconnecting', { reason });
+        return;
+      }
       omp.logger.warn('Ryugi comment watch: adeck-hook watch ended, reconnecting', { reason });
       reconnect(bin);
     };
     child.on('error', (error) => {
       alert('adeck-hook watch failed', error);
-      end(String(error));
+      end(String(error), true);
     });
-    child.on('close', (code, signal) => end(`exit ${code ?? signal}`));
+    child.on('close', (code, signal) => end(`exit ${code ?? signal}`, code !== 0));
   };
 
   const deadline = Date.now() + HOOK_WAIT_MS;
