@@ -52,16 +52,19 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
     }
   };
 
-  omp.on('session_start', async (_event, ctx) => {
-    if (!isMain(ctx)) return;
-    await ctx.hideSkill('route');
+  const enterSession = async (ctx: ExtensionContext) => {
     followSession(ctx);
+    await ctx.hideSkill('route');
+  };
+
+  omp.on('session_start', async (_event, ctx) => {
+    if (isMain(ctx)) await enterSession(ctx);
   });
   omp.on('session_switch', async (_event, ctx) => {
-    if (isMain(ctx)) followSession(ctx);
+    if (isMain(ctx)) await enterSession(ctx);
   });
   omp.on('session_branch', async (_event, ctx) => {
-    if (isMain(ctx)) followSession(ctx);
+    if (isMain(ctx)) await enterSession(ctx);
   });
 
   omp.on('session_shutdown', async (_event, ctx) => {
@@ -242,4 +245,3 @@ function watchComments(omp: ExtensionAPI, ctx: ExtensionContext, cwd: string, se
     },
   };
 }
-
