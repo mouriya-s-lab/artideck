@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent';
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ToolApprovalRequestedEvent,
+  ToolApprovalResolvedEvent,
+} from '@oh-my-pi/pi-coding-agent';
 
 import { type AgentSession, createStatusQueue, type HubEventName, type ToolUse } from './lib/agent-status.ts';
 import { BOOTSTRAP_CUSTOM_TYPE, bootstrapInContext, getBootstrapContent } from './lib/bootstrap.ts';
@@ -21,6 +26,10 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
   let session: string | undefined;
   let current: AgentSession | undefined;
   const foreignToolCalls = new Set<string>();
+  const reportsApproval = (event: ToolApprovalRequestedEvent | ToolApprovalResolvedEvent, ctx: ExtensionContext) =>
+    isMain(ctx) &&
+    !foreignToolCalls.has(event.toolCallId) &&
+    (event.sessionId === '' || event.sessionId === ctx.sessionManager.getSessionId());
   const report = (name: HubEventName, tool?: ToolUse) => {
     const bin = resolveHook();
     if (bin && current) queue.report(bin, current, name, tool);
@@ -86,12 +95,10 @@ export default function ryugiOmpExtension(omp: ExtensionAPI) {
     if (!isMain(ctx) || (parent !== undefined && foreignToolCalls.has(parent))) foreignToolCalls.add(event.toolCallId);
   });
   omp.on('tool_approval_requested', async (event, ctx) => {
-    if (isMain(ctx) && !foreignToolCalls.has(event.toolCallId)) report('PermissionRequest');
+    if (reportsApproval(event, ctx)) report('PermissionRequest');
   });
   omp.on('tool_approval_resolved', async (event, ctx) => {
-    if (isMain(ctx) && event.approved && !foreignToolCalls.has(event.toolCallId)) {
-      report('PreToolUse', { toolName: event.toolName });
-    }
+    if (event.approved && reportsApproval(event, ctx)) report('PreToolUse', { toolName: event.toolName });
   });
   omp.on('agent_end', async (event, ctx) => {
     if (isMain(ctx) && !event.willContinue && !event.awaitingAsyncWork) report('Stop');
